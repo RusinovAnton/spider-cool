@@ -180,8 +180,11 @@ const Sound = (() => {
         chime(587.33, 0.11, 0.024, 1.0);
       }
     },
+    // UI buttons: a classic desktop click, short and dry, so it reads as "interface" not "card".
     click() {
-      tap(0, 1.2, 0.6);
+      noise({ dur: 0.012, vol: 0.09, f: 2600, q: 1.4, attack: 0.05, rev: 0 });
+      tone({ type: 'triangle', f: 1150, f2: 700, dur: 0.025, vol: 0.05, attack: 0.001, rev: 0 });
+      noise({ t: 0.03, dur: 0.01, vol: 0.04, f: 1900, q: 1.4, attack: 0.05, rev: 0 });
     },
     invalid() {
       tone({ f: 150, f2: 105, dur: 0.16, vol: 0.09, attack: 0.005, rev: 0 });
