@@ -578,6 +578,7 @@
       if (list.length === 1 && list[0].deal) {
         slotEls.stock.classList.add('nudge');
         G.stock.slice(-10).forEach(id => C(id).el.classList.add('stock-glow'));
+        Sound.play('hint', true);
         Mascot.say('No more moves on the table — deal from the stock!', 'think', 3600);
         return;
       }
@@ -752,6 +753,10 @@
         if (available.has(moveKey(T1, m2))) continue;  // was possible anyway
         // the rest of the run we just split, going where the whole run could have gone
         if (m2.from === m.from && available.has(moveKey(T, { from: m.from, idx: m2.idx, to: m2.to }))) continue;
+        // a swap that puts a shorter same-suit run onto the card we freed: moving that run
+        // straight onto our destination does the same job and keeps the long run whole
+        if (splits && m2.to === m.from && C(T1[m2.from][m2.idx]).suit === lead.suit
+          && T1[m2.from].length - m2.idx <= pile.length - m.idx) continue;
         const r2 = applyIn(T1, U, m2);
         if (splits && !r2.done && !(m2.idx === 0 ? !needFill : !U[T1[m2.from][m2.idx - 1]])) continue;
         const g2 = boardValue(r2.T, U, needFill) + (done + r2.done) * 1000 - v0;
@@ -801,7 +806,7 @@
         if (!dt || dt.suit === C(T[h.from][h.idx]).suit) continue;
         let first = null;
         for (const o of runs) {
-          if (o.h.from === h.to && o.h.idx >= runStartIn(T, U, h.to) && (!first || o.score > first.score)) first = o;
+          if (o.h.from === h.to && !o.h.splits && o.h.idx >= runStartIn(T, U, h.to) && (!first || o.score > first.score)) first = o;
         }
         if (!first || first.score > e.score) continue;
         first.score = e.score + 0.01;
