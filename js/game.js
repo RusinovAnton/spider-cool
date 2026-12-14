@@ -866,7 +866,7 @@
       (t ? t.el : slotEls.tab[h.to]).classList.add('hint-dst');
       Mascot.say(h.label + tag, 'think', 3800);
     }
-    Sound.play('hint');
+    Sound.play('hint', !!h.deal);
     clearAuto();
     hint.timer = setTimeout(() => { clearHint(); applyAuto(); }, 3400);
   }

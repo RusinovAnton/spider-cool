@@ -168,9 +168,17 @@ const Sound = (() => {
       }
       tap(0, 0.9, 0.8, 0.7);
     },
-    hint() {
-      chime(392, 0, 0.05, 0.9);
-      chime(587.33, 0.11, 0.04, 1.0);
+    // Quiet enough to sit under the card sounds. A move hint rises; a deal hint falls
+    // and has a soft stock rustle, so you can tell them apart without looking.
+    hint(deal = false) {
+      if (deal) {
+        noise({ dur: 0.14, vol: 0.025, f: 600, f2: 1400, q: 0.5, attack: 0.5, rev: 0.03, soft: true, type: 'lowpass' });
+        chime(329.63, 0.04, 0.03, 0.9);
+        chime(246.94, 0.15, 0.026, 1.0);
+      } else {
+        chime(392, 0, 0.03, 0.9);
+        chime(587.33, 0.11, 0.024, 1.0);
+      }
     },
     click() {
       tap(0, 1.2, 0.6);
