@@ -773,7 +773,7 @@
       const same = !!dt && dt.suit === lead.suit;
       // what the move itself achieves: 3 completes, 2 reveals / frees a column, 1 tidies
       const prog = done ? 3 : (under && !U[under.id]) || (m.idx === 0 && !needFill) ? 2 : 1;
-      const h = { from: m.from, idx: m.idx, to: m.to, score, why, same, prog, rank: [done, same ? 1 : 0, same ? T[m.to].length - runStartIn(T, U, m.to) : -T[m.to].length, score] };
+      const h = { from: m.from, idx: m.idx, to: m.to, score, why, same, splits, prog, rank: [done, same ? 1 : 0, same ? T[m.to].length - runStartIn(T, U, m.to) : -T[m.to].length, score] };
       const k = `${m.from}:${m.idx}`, cur = byRun.get(k);
       if (!cur) byRun.set(k, { h, score });
       else {
@@ -812,8 +812,12 @@
     for (const { h } of runs) {
       h.label = `Move ${moveText(T, h)}${h.follow ? ` first, so ${cardName(h.follow)} can follow` : ''}${h.why.length ? ' — ' + h.why.join(', ') : ''}`;
     }
+    // A same-suit move that keeps runs whole never takes an option away (contested spots
+    // are settled above), so those go first; a reveal or an empty column can wait a move.
+    // Completing a suit (or setting one up) still beats everything.
+    const tier = h => (h.score >= 900 ? 2 : h.same && !h.splits ? 1 : 0);
     const list = runs.map(({ h, score }) => ({ ...h, score }))
-      .sort((a, b) => b.score - a.score || cmpKey(b.rank, a.rank));
+      .sort((a, b) => tier(b) - tier(a) || b.score - a.score || cmpKey(b.rank, a.rank));
     if (G.stock.length && !dealBlocked) list.push({ deal: true, score: -1000 });
     return list;
   }
