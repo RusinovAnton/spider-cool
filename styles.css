@@ -349,9 +349,13 @@ button { font-family: inherit; }
   font-size: 11px; font-weight: 700;
   letter-spacing: .06em; text-transform: uppercase;
   color: #fff;
-  text-shadow: 0 1px 3px rgba(0,50,110,.7);
+  /* a dark glass pill: readable on any part of the sky */
+  background: rgba(8,52,104,.62);
+  padding: 2px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(0,30,70,.25);
+  text-shadow: 0 1px 1px rgba(0,20,50,.5);
   white-space: nowrap;
-  opacity: .9;
 }
 .stock-tray { cursor: pointer; }
 .stock-tray.empty::after {

@@ -230,6 +230,7 @@
   }
 
   // ---------- layout ----------
+  const M_LABEL = 24; // space above the Completed / deals row for its labels
   function measure() {
     const r = boardEl.getBoundingClientRect();
     const W = r.width, H = r.height;
@@ -245,6 +246,7 @@
       top: pad,
       bottomY: H - pad - ch,
       cols: Array.from({ length: 10 }, (_, i) => x0 + i * (cw + gap)),
+      labelH: M_LABEL,
       stockOff: cw * 0.17,
       foundOff: cw * 0.34,
     };
@@ -257,30 +259,58 @@
     Object.assign(slotEls.stock.style, { width: sw + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.bottomY}px)` });
   }
 
+  // Card offsets for a pile. Piles always stop above the Completed / deals row: face-down cards
+  // squeeze first, then face-up ones. In a squeezed pile the hovered card and its neighbours
+  // open up (peek) so you can read them; the space comes from the rest of the pile.
+  let peek = null; // { p, i } while the mouse rests on a squeezed pile
   function pileYs(p) {
     const pile = G.tableau[p];
-    const out = [];
-    if (!pile.length) return out;
-    let fd = M.ch * 0.1, fu = M.ch * 0.27;
+    const n = pile.length;
+    if (!n) return [];
+    const FD = M.ch * 0.1, FU = M.ch * 0.27, PEEK = M.ch * 0.24, MIN = M.ch * 0.025;
+    const room = Math.max(0, M.bottomY - M.labelH - M.top - M.ch);
     let nd = 0, nu = 0;
-    for (let i = 0; i < pile.length - 1; i++) (G.up[pile[i]] ? nu++ : nd++);
-    const need = nd * fd + nu * fu;
-    // Prefer staying above the stock/foundation row; overlap it only when squeezing would get unreadable.
-    const short = M.bottomY - M.gap - M.top - M.ch;
-    const tall = M.H - M.pad - M.top - M.ch;
-    if (need > short) {
-      let s = Math.max(0, short) / need;
-      if (fu * s < M.ch * 0.17) s = Math.max(0, tall) / need;
-      s = Math.min(1, s);
-      fd *= s;
-      fu *= s;
+    for (let i = 0; i < n - 1; i++) (G.up[pile[i]] ? nu++ : nd++);
+    let fd = FD, fu = FU;
+    if (nd * fd + nu * fu > room) {
+      if (nd) fd = Math.max(M.ch * 0.035, Math.min(FD, (room - nu * FU) / nd));
+      if (nu && nd * fd + nu * fu > room) fu = Math.max(MIN, (room - nd * fd) / nu);
     }
-    let y = M.top;
-    for (let i = 0; i < pile.length; i++) {
-      out.push(y);
-      y += G.up[pile[i]] ? fu : fd;
+    const g = [];
+    for (let i = 0; i < n - 1; i++) g.push(G.up[pile[i]] ? fu : fd);
+    if (peek && peek.p === p && fu < PEEK) {
+      const f = peek.i, open = new Set([f - 1, f, f + 1].filter(j => j >= 0 && j < n - 1 && G.up[pile[j]]));
+      let extra = 0;
+      for (const j of open) { extra += PEEK - g[j]; g[j] = PEEK; }
+      // take it back from below the peek first (the hovered card stays put), then from above
+      const order = [];
+      for (let j = n - 2; j > f + 1; j--) order.push(j);
+      for (let j = 0; j < f - 1; j++) order.push(j);
+      for (const pass of [order.filter(j => j > f), order.filter(j => j < f)]) {
+        const cap = pass.reduce((a, j) => a + g[j] - MIN, 0);
+        if (cap <= 0 || extra <= 0) continue;
+        const k = Math.min(1, extra / cap);
+        for (const j of pass) g[j] -= (g[j] - MIN) * k;
+        extra -= cap * k;
+      }
     }
+    const out = [M.top];
+    for (let i = 0; i < n - 1; i++) out.push(out[i] + g[i]);
     return out;
+  }
+
+  // Re-place one pile's cards (peek on/off) without touching the rest of the table.
+  function relayoutPile(p) {
+    if (p == null || !G.tableau[p]) return;
+    const ys = pileYs(p);
+    G.tableau[p].forEach((id, i) => setCard(C(id), { x: M.cols[p], y: ys[i], z: 300 + i }, 0, false));
+  }
+  function setPeek(next) {
+    if ((peek && next && peek.p === next.p && peek.i === next.i) || (!peek && !next)) return;
+    const old = peek;
+    peek = next;
+    if (old && (!next || old.p !== next.p)) relayoutPile(old.p);
+    if (next) relayoutPile(next.p);
   }
 
   function computeTargets() {
@@ -551,6 +581,7 @@
   }
 
   function changed() {
+    if (peek) { const p = peek.p; peek = null; relayoutPile(p); }
     lockUndoOnReveal();
     seenPositions.add(posSig(G.tableau, G.up));
     setHover([]);
@@ -961,16 +992,18 @@
     for (const id of ids) C(id).el.classList.add('hover');
   }
   function hoverAt(e) {
-    if (e.pointerType !== 'mouse' || press || !G || G.won) return setHover([]);
+    if (press) return setHover([]); // mid-click or drag: leave the pile where it is
+    if (e.pointerType !== 'mouse' || !G || G.won) { setPeek(null); return setHover([]); }
     const cardEl = e.target.closest('.card');
-    if (!cardEl) return setHover([]);
+    if (!cardEl) { setPeek(null); return setHover([]); }
     const id = +cardEl.dataset.id;
     const loc = locate(id);
+    setPeek(loc.where === 'tab' && G.up[id] ? { p: loc.pile, i: loc.idx } : null);
     if (loc.where !== 'tab' || !G.up[id] || loc.idx < runStart(loc.pile)) return setHover([]);
     setHover(G.tableau[loc.pile].slice(loc.idx));
   }
   boardEl.addEventListener('pointerover', hoverAt);
-  boardEl.addEventListener('pointerleave', () => setHover([]));
+  boardEl.addEventListener('pointerleave', () => { setHover([]); setPeek(null); });
 
   boardEl.addEventListener('pointermove', e => {
     const p = press;
