@@ -261,26 +261,32 @@
     Object.assign(slotEls.stock.style, { width: sw + 'px', height: M.bh + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.bottomY}px)` });
   }
 
-  // Card offsets for a pile. Piles always stop above the Completed / deals row: face-down cards
-  // squeeze first, then face-up ones. In a squeezed pile the hovered card
-  // opens up (peek) so you can read it; the space comes from the rest of the pile.
+  // Card offsets for a pile. Piles always stop above the Completed / deals row. When a pile
+  // is too long: face-down cards squeeze first, then the middle of each same-suit run drops to a
+  // thin fixed sliver (Q..7 reads as Q, a stack of edges, 7), and only then do the readable cards
+  // (run ends, off-suit links) squeeze. In a squeezed pile the hovered card opens up (peek) so
+  // you can read it; the space comes from the rest of the pile.
   let peek = null; // { p, i } while the mouse rests on a squeezed pile
   function pileYs(p) {
     const pile = G.tableau[p];
     const n = pile.length;
     if (!n) return [];
-    const FD = M.ch * 0.1, FU = M.ch * 0.27, PEEK = M.ch * 0.24, MIN = M.ch * 0.025;
+    const FD = M.ch * 0.1, FU = M.ch * 0.27, PEEK = M.ch * 0.24, MIN = M.ch * 0.025, INNER = M.ch * 0.05;
     const room = Math.max(0, M.bottomY - M.labelH - M.top - M.ch);
-    let nd = 0, nu = 0;
-    for (let i = 0; i < n - 1; i++) (G.up[pile[i]] ? nu++ : nd++);
-    let fd = FD, fu = FU;
-    if (nd * fd + nu * fu > room) {
-      if (nd) fd = Math.max(M.ch * 0.035, Math.min(FD, (room - nu * FU) / nd));
-      if (nu && nd * fd + nu * fu > room) fu = Math.max(MIN, (room - nd * fd) / nu);
+    // card i continues the same-suit run from card a (a = i - 1)
+    const links = (a, i) => G.up[pile[a]] && G.up[pile[i]]
+      && C(pile[a]).suit === C(pile[i]).suit && C(pile[a]).rank === C(pile[i]).rank + 1;
+    const kind = []; // per gap i (the strip of card i that shows): 'd' down, 'm' run middle, 'u' readable
+    for (let i = 0; i < n - 1; i++) kind.push(!G.up[pile[i]] ? 'd' : i > 0 && links(i - 1, i) && links(i, i + 1) ? 'm' : 'u');
+    const nd = kind.filter(k => k === 'd').length, nm = kind.filter(k => k === 'm').length, nu = n - 1 - nd - nm;
+    let fd = FD, fm = FU, fu = FU;
+    if (nd * fd + (nm + nu) * FU > room) {
+      if (nd) fd = Math.max(M.ch * 0.035, Math.min(FD, (room - (nm + nu) * FU) / nd));
+      if (nm && nd * fd + (nm + nu) * FU > room) fm = Math.max(INNER, (room - nd * fd - nu * FU) / nm);
+      if (nd * fd + nm * fm + nu * fu > room) fu = Math.max(MIN, (room - nd * fd - nm * fm) / Math.max(1, nu));
     }
-    const g = [];
-    for (let i = 0; i < n - 1; i++) g.push(G.up[pile[i]] ? fu : fd);
-    if (peek && peek.p === p && fu < PEEK) {
+    const g = kind.map(k => (k === 'd' ? fd : k === 'm' ? fm : fu));
+    if (peek && peek.p === p && peek.i < n - 1 && g[peek.i] < PEEK) {
       const f = peek.i, open = new Set([f].filter(j => j < n - 1 && G.up[pile[j]]));
       let extra = 0;
       for (const j of open) { extra += PEEK - g[j]; g[j] = PEEK; }
@@ -289,10 +295,12 @@
       for (let j = n - 2; j > f; j--) order.push(j);
       for (let j = 0; j < f; j++) order.push(j);
       for (const pass of [order.filter(j => j > f), order.filter(j => j < f)]) {
-        const cap = pass.reduce((a, j) => a + g[j] - MIN, 0);
+        // run-middle slivers keep their fixed height: they show the run is unbroken
+        const lo = j => (kind[j] === 'm' ? Math.min(g[j], INNER) : MIN);
+        const cap = pass.reduce((a, j) => a + g[j] - lo(j), 0);
         if (cap <= 0 || extra <= 0) continue;
         const k = Math.min(1, extra / cap);
-        for (const j of pass) g[j] -= (g[j] - MIN) * k;
+        for (const j of pass) g[j] -= (g[j] - lo(j)) * k;
         extra -= cap * k;
       }
     }
