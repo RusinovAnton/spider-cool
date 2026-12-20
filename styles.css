@@ -361,9 +361,9 @@ button { font-family: inherit; }
 .stock-tray.empty::after {
   content: "";
   position: absolute;
-  right: calc(var(--cw) * .25);
+  right: calc(var(--cw) * .16);
   top: 50%;
-  width: calc(var(--cw) * .5); height: calc(var(--cw) * .5);
+  width: calc(var(--cw) * .3); height: calc(var(--cw) * .3);
   transform: translateY(-50%);
   border-radius: 50%;
   border: 3px solid rgba(255,255,255,.5);
@@ -379,6 +379,7 @@ button { font-family: inherit; }
 .card {
   position: absolute;
   left: 0; top: 0;
+  transform-origin: 0 0; /* tray cards scale from their top-left corner */
   width: var(--cw);
   height: var(--ch);
   transition: transform var(--dur) cubic-bezier(.2,.75,.25,1) var(--d, 0ms);

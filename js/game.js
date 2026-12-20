@@ -131,7 +131,7 @@
     buildCards();
     measure();
     // everything starts in the stock pile, then gets dealt out
-    for (const c of deck) setCard(c, { x: M.stockX, y: M.bottomY, z: 20 + c.id }, 0, true, false);
+    for (const c of deck) setCard(c, { x: M.stockX, y: M.bottomY, z: 20 + c.id, s: TRAY }, 0, true, false);
     const delays = {};
     for (let i = 0; i < 54; i++) delays[i] = 120 + i * 20;
     requestAnimationFrame(() => layout({ delays }));
@@ -231,6 +231,7 @@
 
   // ---------- layout ----------
   const M_LABEL = 24; // space below the Completed / deals row for its labels
+  const TRAY = 0.62; // Completed / deals cards are drawn at this scale
   function measure() {
     const r = boardEl.getBoundingClientRect();
     const W = r.width, H = r.height;
@@ -244,24 +245,25 @@
     M = {
       W, H, pad, gap, cw, ch, x0, totalW,
       top: pad,
-      bottomY: H - pad - ch - M_LABEL,
+      bottomY: H - pad - ch * TRAY - M_LABEL,
+      bw: cw * TRAY, bh: ch * TRAY,
       cols: Array.from({ length: 10 }, (_, i) => x0 + i * (cw + gap)),
       labelH: 8, // breathing room between a long pile and the bottom row
-      stockOff: cw * 0.17,
-      foundOff: cw * 0.34,
+      stockOff: cw * TRAY * 0.17,
+      foundOff: cw * TRAY * 0.34,
     };
-    M.stockX = x0 + totalW - cw;
+    M.stockX = x0 + totalW - cw * TRAY;
     boardEl.style.setProperty('--cw', cw + 'px');
     boardEl.style.setProperty('--ch', ch + 'px');
     slotEls.tab.forEach((s, i) => { s.style.transform = `translate(${M.cols[i]}px, ${M.top}px)`; });
-    const fw = cw + M.foundOff * 7, sw = cw + M.stockOff * 4;
-    Object.assign(slotEls.found.style, { width: fw + 'px', transform: `translate(${x0}px, ${M.bottomY}px)` });
-    Object.assign(slotEls.stock.style, { width: sw + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.bottomY}px)` });
+    const fw = M.bw + M.foundOff * 7, sw = M.bw + M.stockOff * 4;
+    Object.assign(slotEls.found.style, { width: fw + 'px', height: M.bh + 'px', transform: `translate(${x0}px, ${M.bottomY}px)` });
+    Object.assign(slotEls.stock.style, { width: sw + 'px', height: M.bh + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.bottomY}px)` });
   }
 
   // Card offsets for a pile. Piles always stop above the Completed / deals row: face-down cards
-  // squeeze first, then face-up ones. In a squeezed pile the hovered card and its neighbours
-  // open up (peek) so you can read them; the space comes from the rest of the pile.
+  // squeeze first, then face-up ones. In a squeezed pile the hovered card
+  // opens up (peek) so you can read it; the space comes from the rest of the pile.
   let peek = null; // { p, i } while the mouse rests on a squeezed pile
   function pileYs(p) {
     const pile = G.tableau[p];
@@ -279,13 +281,13 @@
     const g = [];
     for (let i = 0; i < n - 1; i++) g.push(G.up[pile[i]] ? fu : fd);
     if (peek && peek.p === p && fu < PEEK) {
-      const f = peek.i, open = new Set([f - 1, f, f + 1].filter(j => j >= 0 && j < n - 1 && G.up[pile[j]]));
+      const f = peek.i, open = new Set([f].filter(j => j < n - 1 && G.up[pile[j]]));
       let extra = 0;
       for (const j of open) { extra += PEEK - g[j]; g[j] = PEEK; }
       // take it back from below the peek first (the hovered card stays put), then from above
       const order = [];
-      for (let j = n - 2; j > f + 1; j--) order.push(j);
-      for (let j = 0; j < f - 1; j++) order.push(j);
+      for (let j = n - 2; j > f; j--) order.push(j);
+      for (let j = 0; j < f; j++) order.push(j);
       for (const pass of [order.filter(j => j > f), order.filter(j => j < f)]) {
         const cap = pass.reduce((a, j) => a + g[j] - MIN, 0);
         if (cap <= 0 || extra <= 0) continue;
@@ -327,10 +329,10 @@
     const ng = Math.ceil(G.stock.length / 10);
     G.stock.forEach((id, i) => {
       const g = Math.floor(i / 10);
-      t[id] = { x: M.stockX - (ng - 1 - g) * M.stockOff, y: M.bottomY, z: 150 + i };
+      t[id] = { x: M.stockX - (ng - 1 - g) * M.stockOff, y: M.bottomY, z: 150 + i, s: TRAY };
     });
     G.found.forEach((run, j) => {
-      run.forEach((id, i) => { t[id] = { x: M.x0 + j * M.foundOff, y: M.bottomY, z: 10 + j * 14 + (13 - i) }; });
+      run.forEach((id, i) => { t[id] = { x: M.x0 + j * M.foundOff, y: M.bottomY, z: 10 + j * 14 + (13 - i), s: TRAY }; });
     });
     return t;
   }
@@ -344,7 +346,7 @@
       clearTimeout(c.zt);
       c.zt = 0;
       el.classList.add('noanim');
-      el.style.transform = `translate(${tg.x}px, ${tg.y}px)`;
+      el.style.transform = `translate(${tg.x}px, ${tg.y}px)` + (tg.s ? ` scale(${tg.s})` : '');
       el.style.zIndex = tg.z;
       el.style.setProperty('--d', '0ms');
       el.classList.toggle('up', up);
@@ -361,7 +363,7 @@
         el.style.setProperty('--d', '0ms');
         c.zt = 0;
       }, delay + DUR + 60);
-      el.style.transform = `translate(${tg.x}px, ${tg.y}px)`;
+      el.style.transform = `translate(${tg.x}px, ${tg.y}px)` + (tg.s ? ` scale(${tg.s})` : '');
     } else if (!c.zt) {
       el.style.zIndex = tg.z;
     }
@@ -516,8 +518,8 @@
         FX.burst(sx, sy, { count: 26, speed: 6, bubbles: 8 });
         FX.ring(sx, sy);
         setTimeout(() => {
-          const fx = M.x0 + d.slot * M.foundOff + M.cw / 2;
-          const [x, y] = boardPt(fx, M.bottomY + M.ch / 2);
+          const fx = M.x0 + d.slot * M.foundOff + M.bw / 2;
+          const [x, y] = boardPt(fx, M.bottomY + M.bh / 2);
           FX.burst(x, y, { count: 30, speed: 7, bubbles: 10 });
           FX.ring(x, y, 'rgba(160,255,170,1)', 14, 80);
           floatText(fx, M.bottomY, '+100', 'gold');
@@ -1092,7 +1094,7 @@
     const r = boardEl.getBoundingClientRect();
     const x = clientX - r.left, y = clientY - r.top;
     if (y >= M.bottomY - M.gap * 2) {
-      const fx1 = M.x0 + M.cw + M.foundOff * 7;
+      const fx1 = M.x0 + M.bw + M.foundOff * 7;
       const sx0 = M.stockX - M.stockOff * 4;
       return x > fx1 + M.gap && x < sx0 - M.gap;
     }
