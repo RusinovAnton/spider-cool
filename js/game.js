@@ -230,7 +230,7 @@
   }
 
   // ---------- layout ----------
-  const M_LABEL = 24; // space above the Completed / deals row for its labels
+  const M_LABEL = 24; // space below the Completed / deals row for its labels
   function measure() {
     const r = boardEl.getBoundingClientRect();
     const W = r.width, H = r.height;
@@ -244,9 +244,9 @@
     M = {
       W, H, pad, gap, cw, ch, x0, totalW,
       top: pad,
-      bottomY: H - pad - ch,
+      bottomY: H - pad - ch - M_LABEL,
       cols: Array.from({ length: 10 }, (_, i) => x0 + i * (cw + gap)),
-      labelH: M_LABEL,
+      labelH: 8, // breathing room between a long pile and the bottom row
       stockOff: cw * 0.17,
       foundOff: cw * 0.34,
     };
@@ -303,7 +303,12 @@
   function relayoutPile(p) {
     if (p == null || !G.tableau[p]) return;
     const ys = pileYs(p);
-    G.tableau[p].forEach((id, i) => setCard(C(id), { x: M.cols[p], y: ys[i], z: 300 + i }, 0, false));
+    G.tableau[p].forEach((id, i) => {
+      const c = C(id), busy = !!c.zt; // mid-flight from a real move: keep its lift
+      setCard(c, { x: M.cols[p], y: ys[i], z: 300 + i }, 0, false);
+      // a peek only slides cards within the pile: keep stacking order, no fly-over lift
+      if (!busy) { clearTimeout(c.zt); c.zt = 0; c.el.style.zIndex = 300 + i; }
+    });
   }
   function setPeek(next) {
     if ((peek && next && peek.p === next.p && peek.i === next.i) || (!peek && !next)) return;

@@ -343,9 +343,9 @@ button { font-family: inherit; }
 .tray { display: flex; align-items: flex-end; justify-content: center; }
 .tray-lbl {
   position: absolute;
-  top: -4px;
+  bottom: -4px;
   left: 50%;
-  transform: translate(-50%, -100%);
+  transform: translate(-50%, 100%);
   font-size: 11px; font-weight: 700;
   letter-spacing: .06em; text-transform: uppercase;
   color: #fff;
