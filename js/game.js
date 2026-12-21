@@ -49,6 +49,10 @@
   let modal = null;
   let bestCache = null;
   let idleTimer = 0;
+  let moveTimes = [];   // wall-clock times of the last moves, for Quick Hands
+
+  // Unlock an achievement, optionally once an animation has played out.
+  const achieve = (id, delay = 0) => (delay ? setTimeout(() => Achievements.unlock(id), delay) : Achievements.unlock(id));
 
   const prefs = loadJSON(PREF_KEY, { suits: 1 });
   delete prefs.noob; // modes are picked per game now
@@ -126,6 +130,7 @@
     bestCache = null;
 
     seenPositions = new Set();
+    moveTimes = [];
     clearTimeout(hint.timer);
     hint = { version: -1, list: [], idx: 0, timer: 0 };
     buildCards();
@@ -435,6 +440,10 @@
     G.moves++;
     G.score--;
     startClock();
+    const now = performance.now();
+    moveTimes.push(now);
+    if (moveTimes.length > 10) moveTimes.shift();
+    if (moveTimes.length === 10 && now - moveTimes[0] <= 10000) achieve('quickHands');
     const revealed = reveal(from);
     layout();
     const lead = C(run[0]);
@@ -457,8 +466,14 @@
     for (const p of piles) {
       const pile = G.tableau[p];
       if (pile.length < 13 || pile.length - runStart(p) < 13) continue;
+      if (pile.length === 13) achieve('kingmaker', wait + DUR * 2); // the King sat at the bottom of the column
       const run = pile.splice(pile.length - 13);
       G.found.push(run);
+      const at = elapsedMs();
+      if (G.lastSuitAt != null && at - G.lastSuitAt <= 60000) achieve('flashSuit', wait + DUR * 2);
+      G.lastSuitAt = at;
+      if (done.length || G.lastSuitMove === G.moves - 1) achieve('doubleStrike', wait + DUR * 2);
+      G.lastSuitMove = G.moves;
       G.score += 100;
       reveal(p);
       done.push({ p, run, slot: G.found.length - 1 });
@@ -507,9 +522,13 @@
       return;
     }
     pushHistory();
+    const allUp = G.tableau.every(p => p.every(id => G.up[id]));
+    let lucky = 0;
     const delays = {};
     for (let p = 0; p < 10; p++) {
       const id = G.stock.pop();
+      const t = topOf(p);
+      if (t && G.up[t.id] && t.suit === C(id).suit && t.rank === C(id).rank + 1) lucky++;
       G.up[id] = 1;
       G.tableau[p].push(id);
       delays[id] = p * DEAL_GAP;
@@ -519,7 +538,11 @@
     G.score--;
     startClock();
     layout({ delays });
-    completeCheck([...Array(10).keys()], 10 * DEAL_GAP + DUR);
+    const landed = 10 * DEAL_GAP + DUR;
+    if (completeCheck([...Array(10).keys()], landed)) achieve('giftDeal', landed + DUR);
+    if (allUp) achieve('cleanSweep', landed);
+    if (lucky >= 3) achieve('luckyHand', landed);
+    if (!G.won && !legalMoves(G.tableau, G.up).length) achieve('deadDeal', landed);
     changed();
   }
 
@@ -550,6 +573,10 @@
     seenPositions.add(posSig(G.tableau, G.up));
     setHover([]);
     G.version++;
+    if (!G.won) {
+      if (G.tableau.filter(p => !p.length).length >= 3) achieve('openFloor', DUR);
+      if (G.stock.length && G.tableau.every(p => p.every(id => G.up[id]))) achieve('openBook', DUR);
+    }
     clearHint();
     updateHUD();
     scheduleSave();
@@ -572,6 +599,7 @@
       const list = analyze();
       if (list.length === 1 && list[0].deal) {
         slotEls.stock.classList.add('nudge');
+        G.wasStuck = true; // for Comeback
         G.stock.slice(-10).forEach(id => C(id).el.classList.add('stock-glow'));
         Sound.play('hint', true);
         Mascot.say('No more moves on the table — deal from the stock!', 'think', 3600);
@@ -1137,6 +1165,7 @@
       pro: !!G.pro,
     });
     bestCache = null;
+    if (Stats.all().length >= 100) achieve('centurion', 1500);
   }
 
   // ---------- win ----------
@@ -1152,9 +1181,45 @@
       leastMoves: !G.noob && (prev.leastMoves == null || G.moves < prev.leastMoves),
     };
     recordGame(true);
+    winAchievements(time, 1500);
     clearHint();
     updateHUD();
     save();
+  }
+
+  // Achievements a win can earn. Noob wins (best move always lit) don't count for speed or moves.
+  function winAchievements(time, delay) {
+    const ranked = !G.noob;
+    if (G.pro) achieve('purist', delay);
+    if (G.suits === 4) achieve('fourSuits', delay);
+    if (ranked && G.suits === 1 && time < 180000) achieve('sprint', delay);
+    if (ranked && G.suits === 2 && time < 480000) achieve('blitz', delay);
+    if (ranked && G.moves < 120) achieve('leanWin', delay);
+    if (G.wasStuck) achieve('comeback', delay);
+    if (time > 3600000) achieve('patience', delay);
+    if (new Date().getHours() < 4) achieve('nightOwl', delay);
+    const streak = Stats.summary(0).curStreak;
+    [3, 5, 10].forEach(n => { if (streak >= n) achieve('streak' + n, delay); });
+  }
+
+  // First run with achievements: credit what the game history already shows, without toasts.
+  function backfillAchievements() {
+    const games = Stats.all();
+    const quiet = id => Achievements.unlock(id, true);
+    if (games.length >= 100) quiet('centurion');
+    const best = Stats.summary(0).bestStreak;
+    [3, 5, 10].forEach(n => { if (best >= n) quiet('streak' + n); });
+    for (const g of games) {
+      if (!g.won) continue;
+      if (g.pro) quiet('purist');
+      if (g.suits === 4) quiet('fourSuits');
+      if (g.time > 3600000) quiet('patience');
+      if (new Date(g.at).getHours() < 4) quiet('nightOwl');
+      if (g.noob) continue;
+      if (g.suits === 1 && g.time < 180000) quiet('sprint');
+      if (g.suits === 2 && g.time < 480000) quiet('blitz');
+      if (g.moves < 120) quiet('leanWin');
+    }
   }
 
   function celebrate() {
@@ -1321,8 +1386,24 @@
       ${rows ? `<div class="table-wrap"><table class="hist"><thead><tr><th>When</th><th>Mode</th><th>Result</th><th>Score</th><th>Time</th><th>Moves</th><th>Suits</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
   }
 
+  function achievementsBody() {
+    const groups = Achievements.GROUPS.map(gname => {
+      const items = Achievements.LIST.filter(a => a.group === gname).map(a => {
+        const when = Achievements.when(a.id);
+        const date = when ? new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+        return `<div class="ach${when ? ' got' : ''}" title="${when ? `Unlocked ${date}` : 'Locked'}">
+          <span class="ach-ico">${a.icon}</span>
+          <span class="ach-txt"><b>${a.name}</b><span>${a.desc}</span>${when ? `<i>${date}</i>` : ''}</span>
+        </div>`;
+      }).join('');
+      return `<div class="ach-group"><div class="ach-group-name">${gname}</div><div class="ach-grid">${items}</div></div>`;
+    }).join('');
+    return `<p class="note">${Achievements.count()} of ${Achievements.LIST.length} unlocked</p>${groups}`;
+  }
+
   function openStats(suits = G ? G.suits : 0) {
-    const tabs = [0, 1, 2, 4].map(s => `<button class="tab${s === suits ? ' sel' : ''}" data-s="${s}">${s ? MODE_NAME[s] : 'All'}</button>`).join('');
+    const tabs = [0, 1, 2, 4].map(s => `<button class="tab${s === suits ? ' sel' : ''}" data-s="${s}">${s ? MODE_NAME[s] : 'All'}</button>`).join('')
+      + `<button class="tab" data-s="ach">🏆 Achievements</button>`;
     const ov = openModal({
       title: 'Statistics',
       cls: 'stats-modal',
@@ -1335,7 +1416,7 @@
     ov.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
       Sound.play('click');
       ov.querySelectorAll('.tab').forEach(t => t.classList.toggle('sel', t === b));
-      ov.querySelector('.stats-content').innerHTML = statsBody(+b.dataset.s);
+      ov.querySelector('.stats-content').innerHTML = b.dataset.s === 'ach' ? achievementsBody() : statsBody(+b.dataset.s);
     }));
   }
 
@@ -1413,6 +1494,7 @@
   setInterval(() => { if (G) $('#hud-time').textContent = fmtTime(elapsedMs()); }, 500);
 
   // ---------- boot ----------
+  backfillAchievements();
   buildSlots();
   setWebPattern();
   setFrostTexture();

@@ -213,6 +213,11 @@ const Sound = (() => {
     reveal() {
       chime(523.25, 0, 0.03, 0.6);
     },
+    // achievement unlocked: a soft rising three-note glass chime, warmer than a hint
+    achieve() {
+      noise({ dur: 0.1, vol: 0.02, f: 900, f2: 1800, q: 0.6, attack: 0.4, rev: 0.05, soft: true, type: 'lowpass' });
+      [261.63, 329.63, 392].forEach((f, i) => chime(f, 0.05 + i * 0.1, 0.035, 1.2, (i - 1) * 0.3));
+    },
   };
 
   function play(name, ...args) {
