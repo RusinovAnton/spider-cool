@@ -131,7 +131,7 @@
     buildCards();
     measure();
     // everything starts in the stock pile, then gets dealt out
-    for (const c of deck) setCard(c, { x: M.stockX, y: M.bottomY, z: 20 + c.id, s: TRAY }, 0, true, false);
+    for (const c of deck) setCard(c, { x: M.stockX, y: M.trayY, z: 20 + c.id, s: TRAY }, 0, true, false);
     const delays = {};
     for (let i = 0; i < 54; i++) delays[i] = 120 + i * 20;
     requestAnimationFrame(() => layout({ delays }));
@@ -188,10 +188,9 @@
     }
     slotEls.found = document.createElement('div');
     slotEls.found.className = 'tray found-tray';
-    slotEls.found.innerHTML = '<span class="tray-lbl">Completed</span>';
+    slotEls.found.title = 'Completed';
     slotEls.stock = document.createElement('div');
     slotEls.stock.className = 'tray stock-tray';
-    slotEls.stock.innerHTML = '<span class="tray-lbl stock-lbl"></span>';
     boardEl.append(slotEls.found, slotEls.stock);
   }
 
@@ -230,7 +229,6 @@
   }
 
   // ---------- layout ----------
-  const M_LABEL = 24; // space below the Completed / deals row for its labels
   const TRAY = 0.62; // Completed / deals cards are drawn at this scale
   function measure() {
     const r = boardEl.getBoundingClientRect();
@@ -238,17 +236,16 @@
     const pad = Math.max(8, Math.min(W, H) * 0.022);
     const gap = Math.max(4, W * 0.011);
     let cw = (W - pad * 2 - gap * 9) / 10;
-    cw = Math.max(26, Math.min(cw, 124, (H - pad * 2) / (1.4 * 3.3)));
+    cw = Math.max(26, Math.min(cw, 124, (H - pad * 2) / (1.4 * (3.3 + TRAY))));
     const ch = cw * 1.4;
     const totalW = cw * 10 + gap * 9;
     const x0 = (W - totalW) / 2;
     M = {
       W, H, pad, gap, cw, ch, x0, totalW,
-      top: pad,
-      bottomY: H - pad - ch * TRAY - M_LABEL,
+      trayY: pad, // Completed / deals row sits above the piles
+      top: pad + ch * TRAY + gap,
       bw: cw * TRAY, bh: ch * TRAY,
       cols: Array.from({ length: 10 }, (_, i) => x0 + i * (cw + gap)),
-      labelH: 8, // breathing room between a long pile and the bottom row
       stockOff: cw * TRAY * 0.17,
       foundOff: cw * TRAY * 0.34,
     };
@@ -257,75 +254,28 @@
     boardEl.style.setProperty('--ch', ch + 'px');
     slotEls.tab.forEach((s, i) => { s.style.transform = `translate(${M.cols[i]}px, ${M.top}px)`; });
     const fw = M.bw + M.foundOff * 7, sw = M.bw + M.stockOff * 4;
-    Object.assign(slotEls.found.style, { width: fw + 'px', height: M.bh + 'px', transform: `translate(${x0}px, ${M.bottomY}px)` });
-    Object.assign(slotEls.stock.style, { width: sw + 'px', height: M.bh + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.bottomY}px)` });
+    Object.assign(slotEls.found.style, { width: fw + 'px', height: M.bh + 'px', transform: `translate(${x0}px, ${M.trayY}px)` });
+    Object.assign(slotEls.stock.style, { width: sw + 'px', height: M.bh + 'px', transform: `translate(${M.stockX - M.stockOff * 4}px, ${M.trayY}px)` });
   }
 
-  // Card offsets for a pile. Piles always stop above the Completed / deals row. When a pile
-  // is too long: face-down cards squeeze first, then the middle of each same-suit run drops to a
-  // thin fixed sliver (Q..7 reads as Q, a stack of edges, 7), and only then do the readable cards
-  // (run ends, off-suit links) squeeze. In a squeezed pile the hovered card opens up (peek) so
-  // you can read it; the space comes from the rest of the pile.
-  let peek = null; // { p, i } while the mouse rests on a squeezed pile
+  // Card offsets for a pile. A pile always fits the table: face-down cards squeeze first,
+  // then face-up ones.
   function pileYs(p) {
     const pile = G.tableau[p];
     const n = pile.length;
     if (!n) return [];
-    const FD = M.ch * 0.1, FU = M.ch * 0.27, PEEK = M.ch * 0.24, MIN = M.ch * 0.025, INNER = M.ch * 0.05;
-    const room = Math.max(0, M.bottomY - M.labelH - M.top - M.ch);
-    // card i continues the same-suit run from card a (a = i - 1)
-    const links = (a, i) => G.up[pile[a]] && G.up[pile[i]]
-      && C(pile[a]).suit === C(pile[i]).suit && C(pile[a]).rank === C(pile[i]).rank + 1;
-    const kind = []; // per gap i (the strip of card i that shows): 'd' down, 'm' run middle, 'u' readable
-    for (let i = 0; i < n - 1; i++) kind.push(!G.up[pile[i]] ? 'd' : i > 0 && links(i - 1, i) && links(i, i + 1) ? 'm' : 'u');
-    const nd = kind.filter(k => k === 'd').length, nm = kind.filter(k => k === 'm').length, nu = n - 1 - nd - nm;
-    let fd = FD, fm = FU, fu = FU;
-    if (nd * fd + (nm + nu) * FU > room) {
-      if (nd) fd = Math.max(M.ch * 0.035, Math.min(FD, (room - (nm + nu) * FU) / nd));
-      if (nm && nd * fd + (nm + nu) * FU > room) fm = Math.max(INNER, (room - nd * fd - nu * FU) / nm);
-      if (nd * fd + nm * fm + nu * fu > room) fu = Math.max(MIN, (room - nd * fd - nm * fm) / Math.max(1, nu));
-    }
-    const g = kind.map(k => (k === 'd' ? fd : k === 'm' ? fm : fu));
-    if (peek && peek.p === p && peek.i < n - 1 && g[peek.i] < PEEK) {
-      const f = peek.i, open = new Set([f].filter(j => j < n - 1 && G.up[pile[j]]));
-      let extra = 0;
-      for (const j of open) { extra += PEEK - g[j]; g[j] = PEEK; }
-      // take it back from below the peek first (the hovered card stays put), then from above
-      const order = [];
-      for (let j = n - 2; j > f; j--) order.push(j);
-      for (let j = 0; j < f; j++) order.push(j);
-      for (const pass of [order.filter(j => j > f), order.filter(j => j < f)]) {
-        // run-middle slivers keep their fixed height: they show the run is unbroken
-        const lo = j => (kind[j] === 'm' ? Math.min(g[j], INNER) : MIN);
-        const cap = pass.reduce((a, j) => a + g[j] - lo(j), 0);
-        if (cap <= 0 || extra <= 0) continue;
-        const k = Math.min(1, extra / cap);
-        for (const j of pass) g[j] -= (g[j] - lo(j)) * k;
-        extra -= cap * k;
-      }
+    const FD = M.ch * 0.055, FU = M.ch * 0.27, MIN = M.ch * 0.025;
+    const room = Math.max(0, M.H - M.pad - M.top - M.ch);
+    let nd = 0, nu = 0;
+    for (let i = 0; i < n - 1; i++) (G.up[pile[i]] ? nu++ : nd++);
+    let fd = FD, fu = FU;
+    if (nd * fd + nu * fu > room) {
+      if (nd) fd = Math.max(M.ch * 0.03, Math.min(FD, (room - nu * FU) / nd));
+      if (nu && nd * fd + nu * fu > room) fu = Math.max(MIN, (room - nd * fd) / nu);
     }
     const out = [M.top];
-    for (let i = 0; i < n - 1; i++) out.push(out[i] + g[i]);
+    for (let i = 0; i < n - 1; i++) out.push(out[i] + (G.up[pile[i]] ? fu : fd));
     return out;
-  }
-
-  // Re-place one pile's cards (peek on/off) without touching the rest of the table.
-  function relayoutPile(p) {
-    if (p == null || !G.tableau[p]) return;
-    const ys = pileYs(p);
-    G.tableau[p].forEach((id, i) => {
-      const c = C(id), busy = !!c.zt; // mid-flight from a real move: keep its lift
-      setCard(c, { x: M.cols[p], y: ys[i], z: 300 + i }, 0, false);
-      // a peek only slides cards within the pile: keep stacking order, no fly-over lift
-      if (!busy) { clearTimeout(c.zt); c.zt = 0; c.el.style.zIndex = 300 + i; }
-    });
-  }
-  function setPeek(next) {
-    if ((peek && next && peek.p === next.p && peek.i === next.i) || (!peek && !next)) return;
-    const old = peek;
-    peek = next;
-    if (old && (!next || old.p !== next.p)) relayoutPile(old.p);
-    if (next) relayoutPile(next.p);
   }
 
   function computeTargets() {
@@ -337,10 +287,10 @@
     const ng = Math.ceil(G.stock.length / 10);
     G.stock.forEach((id, i) => {
       const g = Math.floor(i / 10);
-      t[id] = { x: M.stockX - (ng - 1 - g) * M.stockOff, y: M.bottomY, z: 150 + i, s: TRAY };
+      t[id] = { x: M.stockX - (ng - 1 - g) * M.stockOff, y: M.trayY, z: 150 + i, s: TRAY };
     });
     G.found.forEach((run, j) => {
-      run.forEach((id, i) => { t[id] = { x: M.x0 + j * M.foundOff, y: M.bottomY, z: 10 + j * 14 + (13 - i), s: TRAY }; });
+      run.forEach((id, i) => { t[id] = { x: M.x0 + j * M.foundOff, y: M.trayY, z: 10 + j * 14 + (13 - i), s: TRAY }; });
     });
     return t;
   }
@@ -391,7 +341,7 @@
     for (const c of deck) setCard(c, t[c.id], delays[c.id] || 0, instant);
     const deals = G.stock.length / 10;
     slotEls.stock.classList.toggle('empty', !deals);
-    slotEls.stock.querySelector('.stock-lbl').textContent = deals ? `${deals} deal${deals > 1 ? 's' : ''}` : 'Empty';
+    slotEls.stock.title = deals ? `${deals} deal${deals > 1 ? 's' : ''} left` : 'No deals left';
     slotEls.tab.forEach((s, i) => s.classList.toggle('vacant', !G.tableau[i].length));
   }
 
@@ -527,10 +477,10 @@
         FX.ring(sx, sy);
         setTimeout(() => {
           const fx = M.x0 + d.slot * M.foundOff + M.bw / 2;
-          const [x, y] = boardPt(fx, M.bottomY + M.bh / 2);
+          const [x, y] = boardPt(fx, M.trayY + M.bh / 2);
           FX.burst(x, y, { count: 30, speed: 7, bubbles: 10 });
           FX.ring(x, y, 'rgba(160,255,170,1)', 14, 80);
-          floatText(fx, M.bottomY, '+100', 'gold');
+          floatText(fx, M.trayY + M.bh, '+100', 'gold');
         }, n * 200 + 12 * STAGGER + DUR);
       });
       if (!won) {
@@ -596,7 +546,6 @@
   }
 
   function changed() {
-    if (peek) { const p = peek.p; peek = null; relayoutPile(p); }
     lockUndoOnReveal();
     seenPositions.add(posSig(G.tableau, G.up));
     setHover([]);
@@ -1008,17 +957,16 @@
   }
   function hoverAt(e) {
     if (press) return setHover([]); // mid-click or drag: leave the pile where it is
-    if (e.pointerType !== 'mouse' || !G || G.won) { setPeek(null); return setHover([]); }
+    if (e.pointerType !== 'mouse' || !G || G.won) return setHover([]);
     const cardEl = e.target.closest('.card');
-    if (!cardEl) { setPeek(null); return setHover([]); }
+    if (!cardEl) return setHover([]);
     const id = +cardEl.dataset.id;
     const loc = locate(id);
-    setPeek(loc.where === 'tab' && G.up[id] ? { p: loc.pile, i: loc.idx } : null);
     if (loc.where !== 'tab' || !G.up[id] || loc.idx < runStart(loc.pile)) return setHover([]);
     setHover(G.tableau[loc.pile].slice(loc.idx));
   }
   boardEl.addEventListener('pointerover', hoverAt);
-  boardEl.addEventListener('pointerleave', () => { setHover([]); setPeek(null); });
+  boardEl.addEventListener('pointerleave', () => setHover([]));
 
   boardEl.addEventListener('pointermove', e => {
     const p = press;
@@ -1101,7 +1049,7 @@
   function isOpenSpace(clientX, clientY) {
     const r = boardEl.getBoundingClientRect();
     const x = clientX - r.left, y = clientY - r.top;
-    if (y >= M.bottomY - M.gap * 2) {
+    if (y <= M.trayY + M.bh + M.gap) {
       const fx1 = M.x0 + M.bw + M.foundOff * 7;
       const sx0 = M.stockX - M.stockOff * 4;
       return x > fx1 + M.gap && x < sx0 - M.gap;
